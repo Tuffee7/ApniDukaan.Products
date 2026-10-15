@@ -22,6 +22,9 @@ namespace Products.API.APIEndpoints
             //GET /api/products/search/product-id/00000000-0000-0000-0000-000000000000
             app.MapGet("/api/products/search/product-id/{ProductID:guid}", async (IProductService productService, Guid ProductID) =>
             {
+                //await Task.Delay(10000); // Simulate a delay of 1 second
+                //throw new NotImplementedException(); // Simulate an exception for testing purposes
+
                 ProductResponse? product = await productService.GetSingleProductByCondition(x => x.ProductID == ProductID);
 
                 if (product == null)
@@ -39,13 +42,10 @@ namespace Products.API.APIEndpoints
                 List<ProductResponse?> productsByCategory = await productService.GetProductsByCondition(x => !string.IsNullOrEmpty(x.Category)
                                                                                               && EF.Functions.Like(x.Category, $"%{searchString}%"));
 
-                //List<ProductResponse?> productsByPrice = await productService.GetProductsByCondition(x => x.Price.HasValue 
-                //                                                                              && EF.Functions.Like(x.Price.ToString(), $"%{searchString}%"));
 
                 List<ProductResponse?> products = new List<ProductResponse?>();
                 products.AddRange(productsByProductName);
                 products.AddRange(productsByCategory);
-                //products.AddRange(productsByPrice);
 
                 if (products == null || products.Count == 0)
                 {
