@@ -1,6 +1,7 @@
 ﻿using FluentValidation;
 using Microsoft.Extensions.DependencyInjection;
 using Products.Business.Mappers;
+using Products.Business.RabbitMQ;
 using Products.Business.ServiceContracts;
 using Products.Business.Services;
 using Products.Business.Validators;
@@ -18,6 +19,8 @@ namespace Products.Business
             services.AddValidatorsFromAssemblyContaining<ProductAddRequestValidator>();
 
             services.AddScoped<IProductService, ProductService>(); // Register ProductService with its interface
+
+            services.AddTransient<IRabbitMQPublisher, RabbitMQPublisher>(); // Register RabbitMQPublisher with its interface
 
             return services;
         }

@@ -1,15 +1,13 @@
 ﻿using AutoMapper;
 using FluentValidation;
 using FluentValidation.Results;
+using Products.Business.RabbitMQ;
 using Products.Business.RequestDto;
 using Products.Business.ResponseDto;
 using Products.Business.ServiceContracts;
 using Products.Data.RepositoryContracts;
 using Products.DataLayer.Entities;
-using System;
-using System.Collections.Generic;
 using System.Linq.Expressions;
-using System.Text;
 
 namespace Products.Business.Services
 {
@@ -19,16 +17,19 @@ namespace Products.Business.Services
         private readonly IValidator<ProductUpdateRequest> _productUpdateValidator;
         private readonly IMapper _mapper;
         private readonly IProductRepository _productRepository;
+        private readonly IRabbitMQPublisher _rabbitMQPublisher;
 
         public ProductService(IValidator<ProductAddRequest> productAddValidator, 
                               IValidator<ProductUpdateRequest> productUpdateValidator, 
                               IMapper mapper, 
-                              IProductRepository productRepository)
+                              IProductRepository productRepository,
+                              IRabbitMQPublisher rabbitMQPublisher)
         {
             _productAddValidator = productAddValidator;
             _productUpdateValidator = productUpdateValidator;
             _mapper = mapper;
             _productRepository = productRepository;
+            _rabbitMQPublisher = rabbitMQPublisher;
         }
 
         /// <summary>
@@ -75,13 +76,24 @@ namespace Products.Business.Services
 
         public async Task<bool> DeleteProduct(Guid id)
         {
-            var product = await _productRepository.GetSingleProductByConditionAsync(p => p.ProductID == id);
-            if (product == null)
+            var existingProduct = await _productRepository.GetSingleProductByConditionAsync(p => p.ProductID == id);
+            if (existingProduct == null)
             {
                 throw new InvalidOperationException("Product not found.");
             }
+            
+            bool isDeleted = await _productRepository.DeleteProductAsync(id);
 
-            return await _productRepository.DeleteProductAsync(id);
+            if (isDeleted)
+            {
+                string routingKey = "product.delete";
+
+                ProductDeletionMessage message = new ProductDeletionMessage(existingProduct.ProductID, existingProduct.ProductName);
+                
+                _rabbitMQPublisher.Publish(routingKey, message);
+            }
+
+            return isDeleted;
         }
 
         public async Task<List<ProductResponse?>> GetProducts()
@@ -137,6 +149,9 @@ namespace Products.Business.Services
             // Map the ProductUpdateRequest to the existing Product entity
             Product? product = _mapper.Map<Product>(productUpdateRequest);
 
+            // Check if product name is changed and publish a message to RabbitMQ if it is.
+            bool isProductNameChanged = !string.Equals(existingProduct.ProductName, productUpdateRequest.ProductName, StringComparison.OrdinalIgnoreCase);
+
             // Update the product in the repository
             var updatedProduct = await _productRepository.UpdateProductAsync(product);
 
@@ -145,8 +160,20 @@ namespace Products.Business.Services
                 throw new InvalidOperationException("Failed to update the product.");
             }
 
+            // Publish a message to RabbitMQ if the product name has changed
+            if (isProductNameChanged)
+            {
+                string routingKey = "product.update.name";
+
+                var message = new ProductNameUpdateMessage(updatedProduct.ProductID, updatedProduct.ProductName);
+
+                _rabbitMQPublisher.Publish(routingKey, message);
+            }
+
             // Map the updated Product entity back to ProductResponse
-            return _mapper.Map<ProductResponse?>(updatedProduct);
+            ProductResponse? updatedProductResponse = _mapper.Map<ProductResponse?>(updatedProduct);
+
+            return updatedProductResponse;
         }
     }
 }
